@@ -11,6 +11,33 @@ import java.util.*;
  */
 public class DroneMonitorApp {
 
+    /**
+     * Lower battery percent limit
+     */
+    private static final double LOW_BATTERY_THRESHOLD = 15;
+
+
+    /**
+     * Max turn angle in degrees
+     */
+    private static final double MAX_TURN_ANGLE = 45;
+
+    /**
+     * Max speed change in mph
+     */
+    private static final double MAX_SPEED_CHANGE = 20;
+
+    /**
+     * The max speed a drone can travel in mph
+     */
+    private static final double MAX_SPEED = 60;
+
+    /**
+     * The max distance a drone can travel between intervals in meters
+     */
+    public static final double MAX_GPS_THRESHOLD = 50;
+
+
     // TODO look into doing runnable or something instead of using main.
 
 
@@ -41,8 +68,12 @@ public class DroneMonitorApp {
         Random random = new Random();
         // Initialize Telemetry Generator and Anomaly Detector
         TelemetryGenerator TeleGen = new TelemetryGenerator(random);
-        AnomalyDetector AnomDetector = new AnomalyDetector();
-
+        List<AnomalyCheck> checks = new ArrayList<>();
+        checks.add(new GpsChangeCheck(MAX_GPS_THRESHOLD));
+        checks.add(new MaximumSpeedCheck(MAX_SPEED));
+        checks.add(new LowBatteryCheck(LOW_BATTERY_THRESHOLD));
+        checks.add(new SharpTurnCheck(MAX_TURN_ANGLE));
+        checks.add(new SpeedChangeCheck(MAX_SPEED_CHANGE));
 
         AnomalyRepository AnomRepo = new AnomalyRepository("jdbc:sqlite:drone_monitor.db");
         AnomRepo.initializeDatabase();
@@ -68,10 +99,13 @@ public class DroneMonitorApp {
                     // This should also add any new drones to the map
                     droneDataMap.put(drone.getDroneId(), newData);
                     // Check for anomalies
-                    List<AnomalyRecord> anomaliesForThisDrone = AnomDetector.detectAnomalies(
-                            oldDrone.getData(),
-                            newData,
-                            drone.getDroneId());
+                    List<AnomalyRecord> anomaliesForThisDrone = new ArrayList<>();
+                    for (AnomalyCheck check : checks) {
+                        AnomalyRecord record = check.detect(oldDrone.getData(), newData, drone.getDroneId());
+                        if (record != null) {
+                            anomaliesForThisDrone.add(record);
+                        }
+                    }
                     anomalies.addAll(anomaliesForThisDrone);
                 }
 
@@ -111,7 +145,6 @@ public class DroneMonitorApp {
      * @return {@link TelemetryData} that has the new data and also possible GPS spoofing.
      */
     static public TelemetryData updateDrone(final Drone theDrone, final TelemetryGenerator theTeleGen, final Random theRandom) {
-        String ID = theDrone.getDroneId();
         TelemetryData oldData = theDrone.getData();
         TelemetryData newData = theTeleGen.generateTelemetry(oldData);
         theDrone.updateTelemetry(newData);
