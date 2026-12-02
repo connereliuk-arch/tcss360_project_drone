@@ -62,36 +62,47 @@ public class AnomalyRepository {
     }
 
     public List<AnomalyRecord> getAllAnomalies() throws SQLException {
-        final List<AnomalyRecord> anomalies = new ArrayList<>();
-        final String sql = "SELECT * FROM anomalies";
-        final PreparedStatement statement = myDatabase.prepareStatement(sql);
-        final ResultSet items = statement.executeQuery();
+        final String sql = "SELECT * FROM anomalies ORDER BY time_stamp DESC";
+        try (final PreparedStatement statement = myDatabase.prepareStatement(sql)) {
+            try (final ResultSet items = statement.executeQuery()) {
+                return getAnomalies(items);
+            }
+        }
+    }
 
-        while (items.next()) {
-            final LocalDateTime timestamp = LocalDateTime.parse(items.getString("time_stamp"));
+    public List<AnomalyRecord> getAnomaliesByDroneId(final String theDroneId) throws SQLException {
+        final String sql = "SELECT * FROM anomalies WHERE drone_id = ? ORDER BY timestamp DESC";
+        try (final PreparedStatement statement = myDatabase.prepareStatement(sql)) {
+            statement.setString(1, theDroneId);
+            try (final ResultSet items = statement.executeQuery()) {
+                return getAnomalies(items);
+            }
+        }
+    }
+
+    private List<AnomalyRecord> getAnomalies(final ResultSet theItems) throws SQLException {
+        List<AnomalyRecord> anomalies = new ArrayList<>();
+        while (theItems.next()) {
+            final LocalDateTime timestamp = LocalDateTime.parse(theItems.getString("time_stamp"));
 
             final TelemetryData data = new TelemetryData(
-                items.getDouble("speed"),
-                items.getDouble("altitude"),
-                items.getDouble("gps_latitude"),
-                items.getDouble("gps_longitude"),
-                items.getDouble("orientation"),
-                items.getDouble("battery_level"),
-                timestamp
+                    theItems.getDouble("speed"),
+                    theItems.getDouble("altitude"),
+                    theItems.getDouble("gps_latitude"),
+                    theItems.getDouble("gps_longitude"),
+                    theItems.getDouble("orientation"),
+                    theItems.getDouble("battery_level"),
+                    timestamp
             );
 
             anomalies.add(new AnomalyRecord(
-                items.getString("drone_id"),
-                data,
-                timestamp,
-                items.getString("anomaly_type"),
-                items.getString("details"))
+                    theItems.getString("drone_id"),
+                    data,
+                    timestamp,
+                    theItems.getString("anomaly_type"),
+                    theItems.getString("details"))
             );
-
         }
-
-        statement.close();
-        items.close();
         return anomalies;
     }
 
