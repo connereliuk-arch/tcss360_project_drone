@@ -61,22 +61,38 @@ public class AnomalyRepository {
         return rowsAffected == 1;
     }
 
-    public List<AnomalyRecord> getAllAnomalies() throws SQLException {
+    public List<AnomalyRecord> getAllAnomalies() {
         final String sql = "SELECT * FROM anomalies ORDER BY time_stamp DESC";
         try (final PreparedStatement statement = myDatabase.prepareStatement(sql)) {
             try (final ResultSet items = statement.executeQuery()) {
                 return getAnomalies(items);
             }
+        } catch (SQLException e) {
+            throw new RuntimeException(e);
         }
     }
 
-    public List<AnomalyRecord> getAnomaliesByDroneId(final String theDroneId) throws SQLException {
-        final String sql = "SELECT * FROM anomalies WHERE drone_id = ? ORDER BY timestamp DESC";
+    public List<AnomalyRecord> getAnomaliesByDroneId(final String theDroneId) {
+        final String sql = "SELECT * FROM anomalies WHERE drone_id = ? ORDER BY time_stamp DESC";
         try (final PreparedStatement statement = myDatabase.prepareStatement(sql)) {
             statement.setString(1, theDroneId);
             try (final ResultSet items = statement.executeQuery()) {
                 return getAnomalies(items);
             }
+        } catch (SQLException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    public List<AnomalyRecord> getAnomaliesByType(final String theAnomalyType) {
+        final String sql = "SELECT * FROM anomalies WHERE anomaly_type = ? ORDER BY time_stamp DESC";
+        try (final PreparedStatement statement = myDatabase.prepareStatement(sql)) {
+            statement.setString(1, theAnomalyType);
+            try (final ResultSet items = statement.executeQuery()) {
+                return getAnomalies(items);
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException(e);
         }
     }
 
