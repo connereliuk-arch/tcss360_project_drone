@@ -17,7 +17,8 @@ public class LowBatteryCheck implements AnomalyCheck {
         final LocalDateTime timestamp = LocalDateTime.now();
         AnomalyRecord record = null;
 
-        if (theCurrent.batteryLevel() <= myLowBatteryThreshold) {
+        if (theCurrent.batteryLevel() <= myLowBatteryThreshold && (thePrevious == null
+                || thePrevious.batteryLevel() > myLowBatteryThreshold)) {
             final String anomalyType = "LOW_BATTERY";
             final String details = "Battery has depleted below " + myLowBatteryThreshold + "%. Current battery level: "
                     + theCurrent.batteryLevel();

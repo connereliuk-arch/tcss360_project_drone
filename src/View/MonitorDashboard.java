@@ -84,9 +84,18 @@ public class MonitorDashboard extends JFrame {
     private final DateTimeFormatter myAnomalyTimeFormatter =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
-    // Retain every anomaly received by the dashboard for its lifetime.
+    /** Most anomalies kept in memory / shown in the log table (full history is in the database). */
+    private static final int MAX_RETAINED_ANOMALIES = 500;
+    /** Most notification labels shown in the "Recent Anomaly Notifications" panel. */
+    private static final int MAX_NOTIFICATIONS = 10;
+
+    // Bounded, oldest-first history of anomalies shown by the dashboard.
     private final java.util.LinkedHashSet<AnomalyRecord> myAnomalyRecords =
             new java.util.LinkedHashSet<>();
+    /** Placeholder shown while there are no notifications. */
+    private JLabel myEmptyNotificationLabel;
+    /** Reused for measuring wrapped row heights instead of allocating one per row. */
+    private final JTextArea myRowHeightMeasurer = new JTextArea();
 
     private JButton myMenuButton;
     private JPopupMenu myMenu;
@@ -182,9 +191,10 @@ public class MonitorDashboard extends JFrame {
         myAnomalyNotificationsList.setLayout(
                 new javax.swing.BoxLayout(myAnomalyNotificationsList,
                         javax.swing.BoxLayout.Y_AXIS));
-        JLabel myEmptyLabel = new JLabel("No recent anomalies");
-        myEmptyLabel.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
-        myAnomalyNotificationsList.add(myEmptyLabel);
+        myEmptyNotificationLabel = new JLabel("No recent anomalies");
+        myEmptyNotificationLabel.setBorder(
+                BorderFactory.createEmptyBorder(4, 6, 4, 6));
+        myAnomalyNotificationsList.add(myEmptyNotificationLabel);
 
         JScrollPane myNotificationScrollPane =
                 new JScrollPane(myAnomalyNotificationsList);
@@ -527,9 +537,7 @@ public class MonitorDashboard extends JFrame {
                 }
                 return;
             }
-            if (myAnomalyRecords.add(theRecord)) {
-                rebuildAnomalyDisplay();
-            }
+            appendAnomalies(List.of(theRecord));
         };
         if (SwingUtilities.isEventDispatchThread()) {
             myUpdate.run();
@@ -547,7 +555,6 @@ public class MonitorDashboard extends JFrame {
                 theRecord.myAnomalyType(),
                 formatAnomalyDetails(theRecord.myDetails())
         });
-        updateAnomalyRowHeights();
     }
 
     /** Calculates row heights so wrapped anomaly details remain fully visible. */
@@ -557,10 +564,10 @@ public class MonitorDashboard extends JFrame {
         }
         final int myDetailsWidth = Math.max(1,
                 myAnomalyTable.getColumnModel().getColumn(3).getWidth());
+        final JTextArea myTextArea = myRowHeightMeasurer;
         for (int myRow = 0; myRow < myAnomalyTable.getRowCount(); myRow++) {
             final Object myValue = myAnomalyTable.getValueAt(myRow, 3);
-            final JTextArea myTextArea = new JTextArea(
-                    myValue == null ? "" : myValue.toString());
+            myTextArea.setText(myValue == null ? "" : myValue.toString());
             myTextArea.setFont(myAnomalyTable.getFont());
             myTextArea.setLineWrap(true);
             myTextArea.setWrapStyleWord(true);
@@ -669,12 +676,7 @@ public class MonitorDashboard extends JFrame {
             }
             // Merge incoming records with the existing history instead of
             // clearing the display when the caller supplies only recent data.
-            for (AnomalyRecord myRecord : myRecordSnapshot) {
-                if (myRecord != null) {
-                    myAnomalyRecords.add(myRecord);
-                }
-            }
-            rebuildAnomalyDisplay();
+            appendAnomalies(myRecordSnapshot);
         };
         if (SwingUtilities.isEventDispatchThread()) {
             myUpdate.run();
@@ -683,22 +685,44 @@ public class MonitorDashboard extends JFrame {
         }
     }
 
-    /** Rebuilds both anomaly views from the retained AnomalyRecord history. */
-    private void rebuildAnomalyDisplay() {
-        myAnomalyTableModel.setRowCount(0);
-        myAnomalyNotificationsList.removeAll();
-
-        for (AnomalyRecord myRecord : myAnomalyRecords) {
+    /**
+     * Appends new anomalies to both views without rebuilding existing rows, and
+     * evicts the oldest entries so memory use stays bounded. Must run on the EDT.
+     */
+    private void appendAnomalies(final List<AnomalyRecord> theRecords) {
+        boolean myAdded = false;
+        for (AnomalyRecord myRecord : theRecords) {
+            if (myRecord == null || !myAnomalyRecords.add(myRecord)) {
+                continue;
+            }
+            myAdded = true;
             addAnomalyToTable(myRecord);
             addAnomalyNotification(myRecord);
         }
-
-        if (myAnomalyNotificationsList.getComponentCount() == 0) {
-            JLabel myEmptyLabel = new JLabel("No recent anomalies");
-            myEmptyLabel.setBorder(
-                    BorderFactory.createEmptyBorder(4, 6, 4, 6));
-            myAnomalyNotificationsList.add(myEmptyLabel);
+        if (!myAdded) {
+            return;
         }
+
+        // Evict oldest records from history and table.
+        if (myAnomalyRecords.size() > MAX_RETAINED_ANOMALIES) {
+            final java.util.Iterator<AnomalyRecord> myIterator =
+                    myAnomalyRecords.iterator();
+            while (myAnomalyRecords.size() > MAX_RETAINED_ANOMALIES) {
+                myIterator.next();
+                myIterator.remove();
+                myAnomalyTableModel.removeRow(0);
+            }
+        }
+
+        // Keep only the newest few notification labels.
+        if (myEmptyNotificationLabel.getParent() != null) {
+            myAnomalyNotificationsList.remove(myEmptyNotificationLabel);
+        }
+        while (myAnomalyNotificationsList.getComponentCount() > MAX_NOTIFICATIONS) {
+            myAnomalyNotificationsList.remove(0);
+        }
+
+        updateAnomalyRowHeights();
         myAnomalyNotificationsList.revalidate();
         myAnomalyNotificationsList.repaint();
     }
@@ -728,8 +752,17 @@ public class MonitorDashboard extends JFrame {
 
         private final Map<String, TelemetryData> myDrones =
                 new LinkedHashMap<>();
+        /** Max tiles kept in memory (256x256 images); least recently drawn are evicted. */
+        private static final int MAX_CACHED_TILES = 150;
         private final Map<String, BufferedImage> myTileCache =
-                new ConcurrentHashMap<>();
+                java.util.Collections.synchronizedMap(
+                        new LinkedHashMap<String, BufferedImage>(32, 0.75f, true) {
+                            @Override
+                            protected boolean removeEldestEntry(
+                                    final Map.Entry<String, BufferedImage> theEldest) {
+                                return size() > MAX_CACHED_TILES;
+                            }
+                        });
         private final Set<String> myTilesLoading =
                 ConcurrentHashMap.newKeySet();
         private final Set<String> myFailedTiles =
