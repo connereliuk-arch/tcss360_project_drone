@@ -351,7 +351,7 @@ public class MonitorDashboard extends JFrame {
                 myPauseItem.setText("Pause Monitoring");
                 applyPendingUpdates();
             }
-            myPauseItem.firePropertyChange("PausePlay", !myMonitoringPaused, myMonitoringPaused);
+            MonitorDashboard.this.firePropertyChange("PausePlay", !myMonitoringPaused, myMonitoringPaused);
         });
 
         mySelectDroneItem.addActionListener(theEvent -> {
