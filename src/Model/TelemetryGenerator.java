@@ -5,12 +5,14 @@ import java.util.Random;
 
 public class TelemetryGenerator {
 
+    // time + unit conversions for moving the drone
     // Matches the Thread.sleep(500) in DroneMonitorApp
     private static final double SECONDS_PER_UPDATE = 0.5;
     private static final double MPS_PER_MPH = 0.44704;
     private static final double METERS_PER_DEGREE = 111_320.0;
     private static final double FULL_CIRCLE = 360.0;
 
+    // normal flying stats (no anomaly)
     private static final double NORMAL_SPEED_CHANGE = 5.0;
     private static final double NORMAL_ALTITUDE_CHANGE = 3.0;
     private static final double NORMAL_TURN = 15.0;
@@ -18,15 +20,18 @@ public class TelemetryGenerator {
     private static final double NORMAL_MAX_ALTITUDE = 110.0;
     private static final double BATTERY_DRAIN = 0.5;
 
+    // provides anomaly % (how often, how far past the limit, how many types)
     private static final double ANOMALY_CHANCE = 0.01;
     private static final double ANOMALY_MARGIN = 5.0;
     private static final int ANOMALY_TYPES = 3;
 
+    // anomaly check limits
     private static final double MAX_ALTITUDE_CHANGE = 10.0;
     private static final double MAX_TURN_ANGLE = 45.0;
     private static final double MAX_SPEED_CHANGE = 20.0;
     private static final double MAX_GPS_CHANGE = 50.0;
 
+    // GPS spoof rolls (97 = altitude, 98 = latitude, 99 = longitude) and jump distance
     private static final int SPOOF_MIN_CHANCE = 97;
     private static final int SPOOF_ALTITUDE_MAX_CHANCE = 97;
     private static final int SPOOF_LATITUDE_MAX_CHANCE = 98;
@@ -35,10 +40,12 @@ public class TelemetryGenerator {
     /** Shared Random passed in from the controller. */
     private final Random random;
 
+    // saves the controller's Random
     public TelemetryGenerator(final Random random) {
         this.random = random;
     } // end of TelemetryGenerator
 
+    // takes the last reading and makes the next one
     public TelemetryData generateTelemetry(final TelemetryData data) {
         double speed = data.speed() + randomBetween(-NORMAL_SPEED_CHANGE, NORMAL_SPEED_CHANGE);
         speed = clamp(speed, 0, NORMAL_MAX_SPEED);
@@ -69,9 +76,9 @@ public class TelemetryGenerator {
                 orientation, batteryLevel, LocalDateTime.now());
     } // end of generateTelemetry
 
+    // makes a fake copy with one GPS value jumped (originally Vesper's)
     public TelemetryData gpsSpoofer(final TelemetryData data, final int chance) {
         // Only spoofs if chance is 97 or higher, otherwise the data stays the same.
-        // TODO Discuss having the >= 97 check outside the method, to decide if it's called at all.
         if (chance < SPOOF_MIN_CHANCE) {
             return data;
         }
@@ -96,6 +103,7 @@ public class TelemetryGenerator {
                 data.orientation(), data.batteryLevel(), data.timestamp());
     } // end of gpsSpoofer
 
+    // turns speed + heading into a new lat/long
     private double[] move(final double latitude, final double longitude,
                           final double speed, final double orientation) {
         final double distance = speed * MPS_PER_MPH * SECONDS_PER_UPDATE;
@@ -113,6 +121,7 @@ public class TelemetryGenerator {
         return new double[] {newLatitude, newLongitude};
     } // end of move
 
+    // fake anomaly: 15m altitude jump
     private double makeAltitudeAnomaly(final double altitude) {
         final double change = MAX_ALTITUDE_CHANGE + ANOMALY_MARGIN;
         // Drop if there's room, otherwise jump up (still gets flagged)
@@ -122,10 +131,12 @@ public class TelemetryGenerator {
         return altitude + change;
     } // end of makeAltitudeAnomaly
 
+    // fake anomaly: 50 degree sharp turn
     private double makeTurnAnomaly(final double orientation) {
         return orientation + randomSign() * (MAX_TURN_ANGLE + ANOMALY_MARGIN);
     } // end of makeTurnAnomaly
 
+    // fake anomaly: 25 mph speed jump
     private double makeSpeedAnomaly(final double speed) {
         final double change = MAX_SPEED_CHANGE + ANOMALY_MARGIN;
         // Slow down if there's room, otherwise speed up (still gets flagged)
@@ -135,10 +146,12 @@ public class TelemetryGenerator {
         return speed + change;
     } // end of makeSpeedAnomaly
 
+    // random number between min and max
     private double randomBetween(final double min, final double max) {
         return min + random.nextDouble() * (max - min);
     } // end of randomBetween
 
+    // coin flip: +1 or -1
     private double randomSign() {
         if (random.nextBoolean()) {
             return 1;
@@ -146,10 +159,12 @@ public class TelemetryGenerator {
         return -1;
     } // end of randomSign
 
+    // keeps a number between min and max
     private double clamp(final double value, final double min, final double max) {
         return Math.max(min, Math.min(max, value));
     } // end of clamp
 
+    // keeps a heading between 0 and 360 (370 -> 10, -10 -> 350)
     private double wrapAngle(final double angle) {
         final double wrapped = angle % FULL_CIRCLE;
         if (wrapped < 0) {

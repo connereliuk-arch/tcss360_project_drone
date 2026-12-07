@@ -75,6 +75,7 @@ public class MonitorDashboard extends JFrame {
     private OsmMapPanel myOsmMapPanel;
 
     private final Map<String, DroneLabels> myDroneLabelMap = new LinkedHashMap<>();
+    private final SoundNotification mySoundNotification = new SoundNotification();
 
     private JTabbedPane myTabbedPane;
     private JTable myAnomalyTable;
@@ -639,6 +640,7 @@ public class MonitorDashboard extends JFrame {
                 BorderFactory.createEmptyBorder(5, 7, 5, 7)));
         myNotification.setAlignmentX(LEFT_ALIGNMENT);
         myAnomalyNotificationsList.add(myNotification);
+        mySoundNotification.playAnomalyAlert(theRecord);
     }
 
     /** Escapes record text before placing it in a Swing HTML label. */
