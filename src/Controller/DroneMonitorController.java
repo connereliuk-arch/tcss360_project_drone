@@ -82,20 +82,17 @@ public class DroneMonitorController implements PropertyChangeListener {
                 checks,
                 AnomRepo
         );
+        DashBoard.display();
+
 
         DashBoard.addPropertyChangeListener(this);
     }
 
     public void startSimulation() {
-        Thread loopThread = new Thread(this.myApp);
+        Thread loopThread = new Thread(myApp, "DroneSimThread");
         loopThread.start();
-//        myApp.pause();
-//        try {
-//            Thread.sleep(1000);
-//        } catch (InterruptedException e) {
-//            throw new RuntimeException(e);
-//        }
-//        myApp.resume();
+
+
     }
 
     /**
@@ -104,7 +101,6 @@ public class DroneMonitorController implements PropertyChangeListener {
      *
      */
     static void main() {
-
         SwingUtilities.invokeLater(() -> {
             try {
                 DroneMonitorController controller = new DroneMonitorController();
@@ -119,6 +115,12 @@ public class DroneMonitorController implements PropertyChangeListener {
 
     @Override
     public void propertyChange(PropertyChangeEvent evt) {
-        System.out.println(evt.toString());
+        if (evt.getPropertyName().equals("PausePlay")) {
+            if ((boolean) evt.getNewValue()) {
+                myApp.pause();
+            } else {
+                myApp.resume();
+            }
+        }
     }
 }

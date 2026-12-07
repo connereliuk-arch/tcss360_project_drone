@@ -10,8 +10,8 @@ import java.util.*;
  * @author Imran Ahmed
  */
 public class DroneMonitorApp implements Runnable{
-    private volatile boolean paused = false;
-    private volatile boolean running = true;
+    public volatile boolean paused = false;
+    public volatile boolean running = true;
     private final Object lock = new Object();
 
     private static final int DELAY = 1000;
@@ -56,10 +56,8 @@ public class DroneMonitorApp implements Runnable{
 
     @Override
     public void run() {
-        myDash.display();
-        myDash.updateDroneTelemetry(myDroneDataMap);
         while (running) {
-
+            myDash.updateDroneTelemetry(myDroneDataMap);
             // The synchronized block is only for the pause waiting loop.
             synchronized (lock) {
                 while (running && paused) {
@@ -119,7 +117,7 @@ public class DroneMonitorApp implements Runnable{
             // Give myDash the new data
             myDash.updateDroneTelemetry(myDroneDataMap);
             // Update myOldDrones for it to be used in the next iteration of the loop
-           myOldDrones = copyOfDrones(myDrones);
+            myOldDrones = copyOfDrones(myDrones);
 
             // This is just here to display the changes as text until the map functions
 //            System.out.println(myDroneDataMap);
@@ -155,22 +153,18 @@ public class DroneMonitorApp implements Runnable{
      * Resumes app loop after it has been paused.
      */
     protected void resume() {
-        if (!paused) {
             synchronized (lock) {
                 paused = false;
                 lock.notifyAll();
             }
-        }
     }
 
     protected void stop() {
-        if (running) {
             synchronized (lock) {
                 running = false;
                 paused = false;
                 lock.notifyAll();
             }
-        }
     }
 
     /**
