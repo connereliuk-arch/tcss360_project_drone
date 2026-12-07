@@ -9,135 +9,168 @@ import java.util.*;
  * Main class that will actually run the loop.
  * @author Imran Ahmed
  */
-public class DroneMonitorApp {
+public class DroneMonitorApp implements Runnable{
+    private volatile boolean paused = false;
+    private volatile boolean running = true;
+    private final Object lock = new Object();
 
-    /**
-     * Lower battery percent limit
-     */
-    private static final double LOW_BATTERY_THRESHOLD = 15;
-
-
-    /**
-     * Max turn angle in degrees
-     */
-    private static final double MAX_TURN_ANGLE = 45;
-
-    /**
-     * Max speed change in mph
-     */
-    private static final double MAX_SPEED_CHANGE = 20;
-
-    /**
-     * The max speed a drone can travel in mph
-     */
-    private static final double MAX_SPEED = 60;
-
-    /**
-     * The max distance a drone can travel between intervals in meters
-     */
-    public static final double MAX_GPS_THRESHOLD = 50;
+    private static final int DELAY = 1000;
+    // UI instance
+    private final MonitorDashboard myDash;
+    // List of the actual drones that are being simulated
+    private final List<Drone> myDrones;
+    // List of the drones from the previous iteration for comparison
+    private List<Drone> myOldDrones;
+    private final Map<String, TelemetryData> myDroneDataMap;
+    private final Random myRand;
+    private final TelemetryGenerator myTeleGen;
+    private final List<AnomalyCheck> myChecks;
+    private final AnomalyRepository myRepo;
 
 
-    // TODO look into doing runnable or something instead of using main.
+    public DroneMonitorApp(
+                           final MonitorDashboard theDash,
+                           final List<Drone> theDrones,
+                           final Random theRand,
+                           final TelemetryGenerator theTeleGen,
+                           final List<AnomalyCheck> theChecks,
+                           final AnomalyRepository theRepo) {
+        this.myDash = theDash;
+        this.myDrones = theDrones;
+        this.myRand = theRand;
+        this.myTeleGen = theTeleGen;
+        this.myChecks = theChecks;
+        this.myRepo = theRepo;
 
 
-    /**
-     * Main method that runs the whole thing.
-     * Currently, this initializes all classes and whatnot then starts a loop for the display.
-     *
-     */
-    static void main() throws InterruptedException, SQLException {
-        // Initialize all the stuff that we will be using
-        MonitorDashboard DashBoard = new MonitorDashboard();
-        // Initializing drones list as 3 drones
-        List<Drone> drones = new ArrayList<>(List.of(
-                new Drone[]{
-                        new Drone("Drone 1"),
-                        new Drone("Drone 2"),
-                        new Drone("Drone 3")
-                }));
-        // oldDrones exists to get previous data after drone update for comparison in anomaly detection.
-        List<Drone> oldDrones = copyOfDrones(drones);
-        Map<String, TelemetryData> droneDataMap = new HashMap<>();
-        // Fill droneDataMap with the initialized drones
-        for (Drone drone : drones) {
-            droneDataMap.put(drone.getDroneId(), drone.getData());
+        // myOldDrones starts as a copy of myDrones
+        this.myOldDrones = copyOfDrones(this.myDrones);
+
+        // Initialize myDroneDataMap with myDrones
+        this.myDroneDataMap = new HashMap<>();
+        for (Drone drone : myDrones) {
+            myDroneDataMap.put(drone.getDroneId(), drone.getData());
         }
+    }
 
-        // Initialize random to be used for random change and value generation
-        Random random = new Random();
-        // Initialize Telemetry Generator and Anomaly Detector
-        TelemetryGenerator TeleGen = new TelemetryGenerator(random);
-        List<AnomalyCheck> checks = new ArrayList<>();
-        checks.add(new GpsChangeCheck(MAX_GPS_THRESHOLD));
-        checks.add(new MaximumSpeedCheck(MAX_SPEED));
-        checks.add(new LowBatteryCheck(LOW_BATTERY_THRESHOLD));
-        checks.add(new SharpTurnCheck(MAX_TURN_ANGLE));
-        checks.add(new SpeedChangeCheck(MAX_SPEED_CHANGE));
 
-        AnomalyRepository AnomRepo = new AnomalyRepository("jdbc:sqlite:drone_monitor.db");
-        AnomRepo.initializeDatabase();
+    @Override
+    public void run() {
+        myDash.display();
+        myDash.updateDroneTelemetry(myDroneDataMap);
+        while (running) {
 
-        DashBoard.display();
-        DashBoard.updateDroneTelemetry(droneDataMap);
-
-        // TODO make the main while loop pausable and with delays
-        // This is a temporary variable being used just so the loop can run for demoing and testing.
-        boolean running = true;
-        do {
-            try {
-                // Initialize list of anomalies that will be sent to DashBoard.
-                List<AnomalyRecord> anomalies = new ArrayList<>();
-                // Iterate through list of drones.
-                for (int i = 0; i < drones.size(); i++) {
-
-                    Drone drone = drones.get(i);
-                    Drone oldDrone = oldDrones.get(i);
-
-                    TelemetryData newData = updateDrone(drone, TeleGen, random);
-                    // Replace the data corresponding to the droneID in droneDataMap
-                    // This should also add any new drones to the map
-                    droneDataMap.put(drone.getDroneId(), newData);
-                    // Check for anomalies
-                    List<AnomalyRecord> anomaliesForThisDrone = new ArrayList<>();
-                    for (AnomalyCheck check : checks) {
-                        AnomalyRecord record = check.detect(oldDrone.getData(), newData, drone.getDroneId());
-                        if (record != null) {
-                            anomaliesForThisDrone.add(record);
-                        }
+            // The synchronized block is only for the pause waiting loop.
+            synchronized (lock) {
+                while (running && paused) {
+                    try {
+                        lock.wait();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        running = false;
+                        break;
                     }
-                    anomalies.addAll(anomaliesForThisDrone);
                 }
-
-
-                // Have dashboard show the new anomalies if there are any.
-                if (!anomalies.isEmpty()) {
-                    DashBoard.refreshAnomalyLog(anomalies);
+                if (!running) {
+                    break;
                 }
-                for (AnomalyRecord anomaly : anomalies) {
-                    AnomRepo.saveAnomaly(anomaly);
-                }
-
-
-                // Give DashBoard the new data
-                DashBoard.updateDroneTelemetry(droneDataMap);
-                // Update oldDrones for it to be used in the next iteration of the loop
-                oldDrones = copyOfDrones(drones);
-
-                // This is just here to display the changes as text until the map functions
-                System.out.println(droneDataMap);
-                // Currently using Thread.sleep because it's the simplest but will look into alternatives.
-                // TODO Look into alternative ways to cause delays between loop iterations.
-                Thread.sleep(2000);
-            } catch (InterruptedException e) {
-                throw new InterruptedException("a");
             }
-        } while (running);
+
+            // Actual work
+            // Initialize list of anomalies that will be sent to myDash.
+            List<AnomalyRecord> anomalies = new ArrayList<>();
+            // Iterate through list of myDrones.
+            for (int i = 0; i < myDrones.size(); i++) {
+
+                Drone drone = myDrones.get(i);
+                Drone oldDrone = myOldDrones.get(i);
+
+                TelemetryData newData = updateDrone(drone, myTeleGen, myRand);
+                // Replace the data corresponding to the droneID in myDroneDataMap
+                // This should also add any new drones to the map
+                myDroneDataMap.put(drone.getDroneId(), newData);
+                // Check for anomalies
+                List<AnomalyRecord> anomaliesForThisDrone = new ArrayList<>();
+                for (AnomalyCheck check : myChecks) {
+
+                    AnomalyRecord record = check.detect(oldDrone.getData(), newData, drone.getDroneId());
+                    if (record != null) {
+                        anomaliesForThisDrone.add(record);
+                    }
+                }
+                anomalies.addAll(anomaliesForThisDrone);
+            }
 
 
+            // Have myDash show the new anomalies if there are any.
+            if (!anomalies.isEmpty()) {
+                myDash.refreshAnomalyLog(anomalies);
+            }
+            for (AnomalyRecord anomaly : anomalies) {
+                try {
+                    myRepo.saveAnomaly(anomaly);
+                } catch (SQLException e) {
+                    running = false;
+                    throw new RuntimeException(e);
+                }
+            }
 
 
+            // Give myDash the new data
+            myDash.updateDroneTelemetry(myDroneDataMap);
+            // Update myOldDrones for it to be used in the next iteration of the loop
+           myOldDrones = copyOfDrones(myDrones);
 
+            // This is just here to display the changes as text until the map functions
+//            System.out.println(myDroneDataMap);
+//            System.out.println("running is" + running);
+//            System.out.println("paused is" + paused);
+
+
+            // Delay between iterations
+            synchronized (lock) {
+                if (running && !paused) {
+                    try {
+                        lock.wait(DELAY);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        running = false;
+                        break;
+                    }
+                }
+
+            }
+        }
+    }
+
+
+    /**
+     * Pauses app loop.
+     */
+    protected void pause() {
+        paused = true;
+    }
+
+    /**
+     * Resumes app loop after it has been paused.
+     */
+    protected void resume() {
+        if (!paused) {
+            synchronized (lock) {
+                paused = false;
+                lock.notifyAll();
+            }
+        }
+    }
+
+    protected void stop() {
+        if (running) {
+            synchronized (lock) {
+                running = false;
+                paused = false;
+                lock.notifyAll();
+            }
+        }
     }
 
     /**
