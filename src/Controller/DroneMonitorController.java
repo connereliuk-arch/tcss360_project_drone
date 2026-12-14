@@ -119,8 +119,6 @@ public class DroneMonitorController implements PropertyChangeListener {
                 controller.startSimulation();
             } catch (Exception e) {
                 throw new RuntimeException(e);
-            } finally {
-                controller.myApp.stop();
             }
         });
     }
