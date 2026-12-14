@@ -22,6 +22,16 @@ public class DroneMonitorController implements PropertyChangeListener {
      */
     private static final double LOW_BATTERY_THRESHOLD = 15;
 
+    /**
+     * Max altitude change in meters
+     */
+    public static final double MAX_ALTITUDE_CHANGE = 10;
+
+    /**
+     * Highest a drone can fly in meters
+     */
+    private static final double MAX_ALTITUDE = 120;
+
 
     /**
      * Max turn angle in degrees
@@ -67,6 +77,8 @@ public class DroneMonitorController implements PropertyChangeListener {
         checks.add(new LowBatteryCheck(LOW_BATTERY_THRESHOLD));
         checks.add(new SharpTurnCheck(MAX_TURN_ANGLE));
         checks.add(new SpeedChangeCheck(MAX_SPEED_CHANGE));
+        checks.add(new AltitudeCheck(MAX_ALTITUDE));
+        checks.add(new AltitudeChangeCheck(MAX_ALTITUDE_CHANGE));
 
         AnomalyRepository AnomRepo = new AnomalyRepository("jdbc:sqlite:drone_monitor.db");
         try {
@@ -102,8 +114,8 @@ public class DroneMonitorController implements PropertyChangeListener {
      */
     static void main() {
         SwingUtilities.invokeLater(() -> {
+            DroneMonitorController controller = new DroneMonitorController();
             try {
-                DroneMonitorController controller = new DroneMonitorController();
                 controller.startSimulation();
             } catch (Exception e) {
                 throw new RuntimeException(e);
