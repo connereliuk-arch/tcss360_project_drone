@@ -119,10 +119,6 @@ public class DroneMonitorApp implements Runnable{
             // Update myOldDrones for it to be used in the next iteration of the loop
             myOldDrones = copyOfDrones(myDrones);
 
-            // This is just here to display the changes as text until the map functions
-//            System.out.println(myDroneDataMap);
-//            System.out.println("running is" + running);
-//            System.out.println("paused is" + paused);
 
 
             // Delay between iterations
@@ -159,6 +155,10 @@ public class DroneMonitorApp implements Runnable{
             }
     }
 
+
+    /**
+     * Stops the loop entirely.
+     */
     protected void stop() {
             synchronized (lock) {
                 running = false;
