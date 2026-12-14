@@ -106,6 +106,10 @@ public class MonitorDashboard extends JFrame {
     private volatile Map<String, TelemetryData> myPendingTelemetry;
     private final List<AnomalyRecord> myPendingAnomalies = new ArrayList<>();
     private final Object myPendingUpdatesLock = new Object();
+    /** Last telemetry snapshot applied; a change marks the start of a new frame. */
+    private Map<String, TelemetryData> myLastFrameTelemetry;
+    /** True when the notifications shown belong to the frame not yet advanced past. */
+    private boolean myNotificationsCurrent;
 
     /**
      * Creates the drone monitoring dashboard.
@@ -362,7 +366,7 @@ public class MonitorDashboard extends JFrame {
                 return;
             }
             Object mySelectedDrone = JOptionPane.showInputDialog(
-                    this, "Select a drone to locate in the telemetry list:",
+                    this, "Select a drone to center on the map:",
                     "Select Drone", JOptionPane.PLAIN_MESSAGE, null,
                     myDroneLabelMap.keySet().toArray(),
                     myDroneLabelMap.keySet().iterator().next());
@@ -372,6 +376,8 @@ public class MonitorDashboard extends JFrame {
                     myDroneCardsPanel.scrollRectToVisible(
                             myLabels.getPanel().getBounds());
                 }
+                myTabbedPane.setSelectedComponent(myMapViewPanel);
+                myOsmMapPanel.centerOnDrone(mySelectedDrone.toString());
             }
         });
 
@@ -428,6 +434,7 @@ public class MonitorDashboard extends JFrame {
             // Keep the map markers synchronized with the same telemetry snapshot
             // used to update the drone information cards.
             myOsmMapPanel.setDroneTelemetry(myTelemetrySnapshot);
+            advanceFrame(myTelemetrySnapshot);
 
             if (myDroneLabelMap.isEmpty()
                     && myDroneCardsPanel.getComponentCount() == 1
@@ -485,6 +492,32 @@ public class MonitorDashboard extends JFrame {
         } else {
             SwingUtilities.invokeLater(myUpdate);
         }
+    }
+
+    /**
+     * Detects the start of a new frame (the telemetry changed). Notifications
+     * raised for the previous frame are cleared; ones just raised for this
+     * frame are kept until the following frame. Must run on the EDT.
+     */
+    private void advanceFrame(final Map<String, TelemetryData> theSnapshot) {
+        if (theSnapshot.equals(myLastFrameTelemetry)) {
+            return;
+        }
+        myLastFrameTelemetry = theSnapshot;
+        if (myNotificationsCurrent) {
+            // Anomalies for this frame arrived just before its telemetry.
+            myNotificationsCurrent = false;
+        } else {
+            clearNotifications();
+        }
+    }
+
+    /** Removes all notification labels and restores the empty placeholder. */
+    private void clearNotifications() {
+        myAnomalyNotificationsList.removeAll();
+        myAnomalyNotificationsList.add(myEmptyNotificationLabel);
+        myAnomalyNotificationsList.revalidate();
+        myAnomalyNotificationsList.repaint();
     }
 
     /** Applies the most recent telemetry and all anomalies received while paused. */
@@ -698,6 +731,11 @@ public class MonitorDashboard extends JFrame {
             if (myRecord == null || !myAnomalyRecords.add(myRecord)) {
                 continue;
             }
+            if (!myNotificationsCurrent) {
+                // First anomaly of a new frame: drop the previous frame's.
+                clearNotifications();
+                myNotificationsCurrent = true;
+            }
             myAdded = true;
             addAnomalyToTable(myRecord);
             addAnomalyNotification(myRecord);
@@ -748,6 +786,8 @@ public class MonitorDashboard extends JFrame {
      */
     private static final class OsmMapPanel extends JPanel {
         private static final int TILE_SIZE = 256;
+        /** Altitude (m) at or above which the marker is the lightest blue. */
+        private static final double MAX_COLOR_ALTITUDE = 110.0;
         private static final int MIN_ZOOM = 3;
         private static final int MAX_ZOOM = 19;
         private static final String TILE_URL =
@@ -851,6 +891,29 @@ public class MonitorDashboard extends JFrame {
             repaint();
         }
 
+        /** Centers the map on the given drone's latest known position. */
+        void centerOnDrone(final String theDroneId) {
+            TelemetryData myData;
+            synchronized (myDrones) {
+                myData = myDrones.get(theDroneId);
+            }
+            if (myData != null) {
+                myCenterLatitude = myData.latitude();
+                myCenterLongitude = myData.longitude();
+                repaint();
+            }
+        }
+
+        /** Maps altitude to blue: dark for low, light for high. */
+        private static Color altitudeColor(final double theAltitude) {
+            double myT = Math.max(0.0, Math.min(1.0,
+                    theAltitude / MAX_COLOR_ALTITUDE));
+            int myR = (int) Math.round(10 + myT * (150 - 10));
+            int myG = (int) Math.round(30 + myT * (205 - 30));
+            int myB = (int) Math.round(110 + myT * (255 - 110));
+            return new Color(myR, myG, myB);
+        }
+
         void updateDrone(final String theDroneId, final TelemetryData theData) {
             synchronized (myDrones) {
                 myDrones.put(theDroneId, theData);
@@ -950,7 +1013,7 @@ public class MonitorDashboard extends JFrame {
                 Polygon myArrow = new Polygon(
                         new int[] {0, 10, 0, -10},
                         new int[] {-16, 11, 6, 11}, 4);
-                myArrowGraphics.setColor(new Color(20, 95, 180));
+                myArrowGraphics.setColor(altitudeColor(myData.altitude()));
                 myArrowGraphics.fill(myArrow);
                 myArrowGraphics.setColor(Color.WHITE);
                 myArrowGraphics.setStroke(new java.awt.BasicStroke(2f));
