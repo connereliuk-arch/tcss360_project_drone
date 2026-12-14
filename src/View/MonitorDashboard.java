@@ -61,27 +61,71 @@ import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.table.DefaultTableModel;
 
+/**
+ * The main window of the drone monitoring application.
+ * <p>
+ * The dashboard has four areas:
+ * <ul>
+ *   <li>a title header;</li>
+ *   <li>a "Recent Anomaly Notifications" list showing the anomalies raised
+ *       for the current telemetry frame;</li>
+ *   <li>a "Map View" tab with a live OpenStreetMap display of every drone
+ *       (colored by altitude and rotated to its heading) beside a scrollable
+ *       list of {@link DroneLabels} telemetry cards; and</li>
+ *   <li>an "Anomaly Log" tab with a searchable table of recent anomalies.</li>
+ * </ul>
+ * A popup menu lets the user pause or resume monitoring, center the map on a
+ * chosen drone, or exit the application.
+ * <p>
+ * The public update methods ({@link #updateDroneTelemetry(Map)},
+ * {@link #displayAnomaly(AnomalyRecord)} and {@link #refreshAnomalyLog(List)})
+ * are safe to call from any thread; the work is marshalled onto the Swing
+ * Event Dispatch Thread. While monitoring is paused, incoming data is held
+ * and applied when monitoring resumes. Pausing also fires a
+ * {@code "PausePlay"} property change so a controller can react to it.
+ *
+ * @author Conner Eliuk
+ * @version December 2026
+ */
 public class MonitorDashboard extends JFrame {
 
     // Dashboard components
+
+    /** Root panel that holds the header and the bottom content area. */
     private JPanel myMainPanel;
+    /** Titled panel wrapping the live map. */
     private JPanel myMapPanel;
+    /** Titled panel wrapping the scrollable drone telemetry cards. */
     private JPanel myDroneInfoPanel;
+    /** Panel that stacks one {@link DroneLabels} card per drone. */
     private JPanel myDroneCardsPanel;
+    /** Titled panel wrapping the scrollable recent-anomaly notifications. */
     private JPanel myAnomalyNotificationPanel;
+    /** Vertical list that holds the individual anomaly notification labels. */
     private JPanel myAnomalyNotificationsList;
+    /** Content of the "Map View" tab: the map beside the drone cards. */
     private JPanel myMapViewPanel;
+    /** Content of the "Anomaly Log" tab: the search field and anomaly table. */
     private JPanel myAnomalyLogPanel;
+    /** Swing-based OpenStreetMap viewer that plots the drones. */
     private OsmMapPanel myOsmMapPanel;
 
+    /** Telemetry card for each known drone, keyed by drone ID, in arrival order. */
     private final Map<String, DroneLabels> myDroneLabelMap = new LinkedHashMap<>();
+    /** Plays an audible alert whenever an anomaly notification is shown. */
     private final SoundNotification mySoundNotification = new SoundNotification();
 
+    /** Tabbed pane switching between the map view and the anomaly log. */
     private JTabbedPane myTabbedPane;
+    /** Table listing the retained anomalies. */
     private JTable myAnomalyTable;
+    /** Non-editable data model backing the anomaly table. */
     private DefaultTableModel myAnomalyTableModel;
+    /** Sorter/filter that lets the anomaly table be sorted and searched. */
     private TableRowSorter<DefaultTableModel> myAnomalyTableSorter;
+    /** Text field whose contents filter the rows of the anomaly table. */
     private JTextField myAnomalySearchField;
+    /** Formats anomaly timestamps as {@code yyyy-MM-dd HH:mm:ss}. */
     private final DateTimeFormatter myAnomalyTimeFormatter =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
@@ -90,7 +134,7 @@ public class MonitorDashboard extends JFrame {
     /** Most notification labels shown in the "Recent Anomaly Notifications" panel. */
     private static final int MAX_NOTIFICATIONS = 10;
 
-    // Bounded, oldest-first history of anomalies shown by the dashboard.
+    /** Bounded, oldest-first history of anomalies shown by the dashboard. */
     private final java.util.LinkedHashSet<AnomalyRecord> myAnomalyRecords =
             new java.util.LinkedHashSet<>();
     /** Placeholder shown while there are no notifications. */
@@ -98,13 +142,21 @@ public class MonitorDashboard extends JFrame {
     /** Reused for measuring wrapped row heights instead of allocating one per row. */
     private final JTextArea myRowHeightMeasurer = new JTextArea();
 
+    /** Button that opens the dashboard menu. */
     private JButton myMenuButton;
+    /** Popup menu with the pause/resume, select drone, and exit options. */
     private JPopupMenu myMenu;
 
-    // The dashboard exposes this state so the monitoring loop can pause/resume.
+    /**
+     * Whether the user has paused monitoring. Exposed through
+     * {@link #isMonitoringPaused()} so the monitoring loop can pause/resume.
+     */
     private volatile boolean myMonitoringPaused;
+    /** Latest telemetry received while paused, applied when monitoring resumes. */
     private volatile Map<String, TelemetryData> myPendingTelemetry;
+    /** Anomalies received while paused, applied when monitoring resumes. */
     private final List<AnomalyRecord> myPendingAnomalies = new ArrayList<>();
+    /** Guards {@link #myPendingAnomalies}, which is touched from several threads. */
     private final Object myPendingUpdatesLock = new Object();
     /** Last telemetry snapshot applied; a change marks the start of a new frame. */
     private Map<String, TelemetryData> myLastFrameTelemetry;
@@ -112,7 +164,9 @@ public class MonitorDashboard extends JFrame {
     private boolean myNotificationsCurrent;
 
     /**
-     * Creates the drone monitoring dashboard.
+     * Creates the drone monitoring dashboard with monitoring running (not
+     * paused) and all components built. The window is not shown until
+     * {@link #display()} is called.
      */
     public MonitorDashboard() {
         myMonitoringPaused = false;
@@ -120,7 +174,8 @@ public class MonitorDashboard extends JFrame {
     }
 
     /**
-     * Initializes the dashboard window and its components.
+     * Initializes the dashboard window (title, size, close behavior, layout)
+     * and builds each of its components.
      */
     private void initializeDashboard() {
         setTitle("Drone Monitoring Dashboard");
@@ -142,7 +197,7 @@ public class MonitorDashboard extends JFrame {
     }
 
     /**
-     * Creates the dashboard title at the top of the window.
+     * Creates the dashboard title banner and adds it to the top of the window.
      */
     private void createHeader() {
         JLabel myTitleLabel = new JLabel(
@@ -160,7 +215,8 @@ public class MonitorDashboard extends JFrame {
     }
 
     /**
-     * Creates the map and drone information sections.
+     * Creates the live map panel and the scrollable drone information panel.
+     * The panels are placed into the Map View tab by {@link #createBottomTabs()}.
      */
     private void createMainDisplay() {
         // OpenStreetMap is rendered directly inside Swing; no browser is required.
@@ -185,7 +241,8 @@ public class MonitorDashboard extends JFrame {
     }
 
     /**
-     * Creates a scrollable area that can show simultaneous anomaly notifications.
+     * Creates the scrollable "Recent Anomaly Notifications" area, which can show
+     * several simultaneous notifications and starts with an empty placeholder.
      */
     private void createAnomalyNotification() {
         myAnomalyNotificationPanel = new JPanel(new BorderLayout());
@@ -211,7 +268,9 @@ public class MonitorDashboard extends JFrame {
     }
 
     /**
-     * Creates the bottom tabs and their associated panels.
+     * Creates the Map View and Anomaly Log tabs, including the searchable
+     * anomaly table, and places them with the notification panel and the menu
+     * button in the center of the window.
      */
     private void createBottomTabs() {
         myTabbedPane = new JTabbedPane(
@@ -337,7 +396,9 @@ public class MonitorDashboard extends JFrame {
     }
 
     /**
-     * Creates the dashboard menu and its options.
+     * Creates the popup menu and wires its actions: pause/resume monitoring,
+     * select a drone to center on the map, and exit (with confirmation).
+     * Toggling pause fires a {@code "PausePlay"} property change.
      */
     private void createMenu() {
         myMenu = new JPopupMenu();
@@ -409,7 +470,13 @@ public class MonitorDashboard extends JFrame {
     /**
      * Updates the displayed telemetry for every drone in the supplied map.
      * The map key is the drone ID and the value is that drone's telemetry.
-     * Existing drone cards are updated; newly seen drones receive a new card.
+     * Existing drone cards are updated; newly seen drones receive a new card,
+     * and cards for drones missing from the map are removed. The map markers
+     * are refreshed from the same snapshot.
+     * <p>
+     * May be called from any thread. While monitoring is paused the latest
+     * snapshot is stored and applied when monitoring resumes. A {@code null}
+     * map is ignored.
      *
      * @param theDrones map of drone IDs to telemetry data
      */
@@ -498,6 +565,8 @@ public class MonitorDashboard extends JFrame {
      * Detects the start of a new frame (the telemetry changed). Notifications
      * raised for the previous frame are cleared; ones just raised for this
      * frame are kept until the following frame. Must run on the EDT.
+     *
+     * @param theSnapshot the telemetry snapshot now being applied
      */
     private void advanceFrame(final Map<String, TelemetryData> theSnapshot) {
         if (theSnapshot.equals(myLastFrameTelemetry)) {
@@ -512,7 +581,10 @@ public class MonitorDashboard extends JFrame {
         }
     }
 
-    /** Removes all notification labels and restores the empty placeholder. */
+    /**
+     * Removes all notification labels and restores the "No recent anomalies"
+     * placeholder. Must run on the EDT.
+     */
     private void clearNotifications() {
         myAnomalyNotificationsList.removeAll();
         myAnomalyNotificationsList.add(myEmptyNotificationLabel);
@@ -520,7 +592,11 @@ public class MonitorDashboard extends JFrame {
         myAnomalyNotificationsList.repaint();
     }
 
-    /** Applies the most recent telemetry and all anomalies received while paused. */
+    /**
+     * Applies the most recent telemetry and all anomalies that were received
+     * while monitoring was paused, then clears the pending data. Called when
+     * monitoring is resumed.
+     */
     private void applyPendingUpdates() {
         final Map<String, TelemetryData> myTelemetryToApply = myPendingTelemetry;
         myPendingTelemetry = null;
@@ -551,7 +627,11 @@ public class MonitorDashboard extends JFrame {
     }
 
     /**
-     * Adds an anomaly notification without replacing notifications already shown.
+     * Adds an anomaly to the notification list and the anomaly log without
+     * replacing notifications already shown. Duplicate records are ignored.
+     * <p>
+     * May be called from any thread. While monitoring is paused the record is
+     * queued and shown when monitoring resumes. A {@code null} record is ignored.
      *
      * @param theRecord anomaly to display
      */
@@ -581,7 +661,12 @@ public class MonitorDashboard extends JFrame {
         }
     }
 
-    /** Adds one anomaly row using the record's actual record accessors. */
+    /**
+     * Adds one row to the anomaly table for the given record, formatting its
+     * timestamp and the numbers in its details.
+     *
+     * @param theRecord the anomaly to add; must not be null
+     */
     private void addAnomalyToTable(final AnomalyRecord theRecord) {
         myAnomalyTableModel.addRow(new Object[] {
                 theRecord.myDroneId(),
@@ -592,7 +677,11 @@ public class MonitorDashboard extends JFrame {
         });
     }
 
-    /** Calculates row heights so wrapped anomaly details remain fully visible. */
+    /**
+     * Calculates and sets each anomaly table row's height so the wrapped text
+     * in the Details column remains fully visible. Re-run when rows are added
+     * or the table is resized.
+     */
     private void updateAnomalyRowHeights() {
         if (myAnomalyTable == null || myAnomalyTable.getColumnCount() < 4) {
             return;
@@ -613,15 +702,32 @@ public class MonitorDashboard extends JFrame {
         }
     }
 
-    /** Multiline renderer for the anomaly Details column. */
+    /**
+     * Table cell renderer for the anomaly Details column. It draws the text in
+     * a word-wrapped {@link JTextArea} so long details span several lines
+     * instead of being truncated.
+     */
     private static class AnomalyDetailsRenderer extends JTextArea
             implements TableCellRenderer {
+        /** Creates a renderer with line and word wrapping enabled. */
         private AnomalyDetailsRenderer() {
             setLineWrap(true);
             setWrapStyleWord(true);
             setOpaque(true);
         }
 
+        /**
+         * Configures this component to display the given cell value, using the
+         * table's font and its normal or selected colors.
+         *
+         * @param theTable      the table being rendered
+         * @param theValue      the cell value, shown as text ({@code null} shows nothing)
+         * @param theIsSelected whether the cell is selected
+         * @param theHasFocus   whether the cell has focus
+         * @param theRow        the row index of the cell
+         * @param theColumn     the column index of the cell
+         * @return this renderer, configured for the cell
+         */
         @Override
         public Component getTableCellRendererComponent(
                 final JTable theTable, final Object theValue,
@@ -638,7 +744,14 @@ public class MonitorDashboard extends JFrame {
         }
     }
 
-    /** Formats decimal numbers in anomaly details to at most two decimal places. */
+    /**
+     * Rounds every decimal number in an anomaly's details text to two decimal
+     * places (half-up) so the log and notifications are easy to read.
+     *
+     * @param theDetails the raw details text, possibly null or empty
+     * @return the details with decimals rounded, or the input unchanged if it
+     *         is null or empty
+     */
     private String formatAnomalyDetails(final String theDetails) {
         if (theDetails == null || theDetails.isEmpty()) {
             return theDetails;
@@ -659,7 +772,12 @@ public class MonitorDashboard extends JFrame {
         return myFormattedDetails.toString();
     }
 
-    /** Adds a visible notification for one anomaly. */
+    /**
+     * Adds a visible notification label for one anomaly to the notification
+     * list and plays the anomaly alert sound.
+     *
+     * @param theRecord the anomaly to announce; must not be null
+     */
     private void addAnomalyNotification(final AnomalyRecord theRecord) {
         String myTimestamp = theRecord.myTimestamp() == null ? "Unknown time"
                 : theRecord.myTimestamp().format(myAnomalyTimeFormatter);
@@ -677,7 +795,13 @@ public class MonitorDashboard extends JFrame {
         mySoundNotification.playAnomalyAlert(theRecord);
     }
 
-    /** Escapes record text before placing it in a Swing HTML label. */
+    /**
+     * Escapes HTML special characters so record text can be safely placed in a
+     * Swing HTML label.
+     *
+     * @param theText the text to escape, possibly null
+     * @return the escaped text, or an empty string if the input is null
+     */
     private String escapeHtml(final String theText) {
         if (theText == null) {
             return "";
@@ -690,9 +814,14 @@ public class MonitorDashboard extends JFrame {
     }
 
     /**
-     * Replaces the anomaly log and notification list with the supplied records.
+     * Merges the supplied anomaly records into the anomaly log and notification
+     * list. Records already shown are skipped and existing history is kept, so
+     * the caller may pass only recent data.
+     * <p>
+     * May be called from any thread. While monitoring is paused the records
+     * are queued and shown when monitoring resumes.
      *
-     * @param theRecords anomaly records to display
+     * @param theRecords anomaly records to display; a null list is treated as empty
      */
     public void refreshAnomalyLog(final List<AnomalyRecord> theRecords) {
         final List<AnomalyRecord> myRecordSnapshot = theRecords == null
@@ -723,7 +852,11 @@ public class MonitorDashboard extends JFrame {
 
     /**
      * Appends new anomalies to both views without rebuilding existing rows, and
-     * evicts the oldest entries so memory use stays bounded. Must run on the EDT.
+     * evicts the oldest entries so memory use stays bounded (at most
+     * {@link #MAX_RETAINED_ANOMALIES} log rows and {@link #MAX_NOTIFICATIONS}
+     * notifications). Must run on the EDT.
+     *
+     * @param theRecords the anomalies to append; null and duplicate entries are skipped
      */
     private void appendAnomalies(final List<AnomalyRecord> theRecords) {
         boolean myAdded = false;
@@ -769,7 +902,8 @@ public class MonitorDashboard extends JFrame {
     }
 
     /**
-     * Displays the dashboard.
+     * Makes the dashboard window visible. Safe to call from any thread; the
+     * window is shown on the Event Dispatch Thread.
      */
     public void display() {
         if (SwingUtilities.isEventDispatchThread()) {
@@ -785,18 +919,24 @@ public class MonitorDashboard extends JFrame {
      * The panel supports mouse dragging to pan and the mouse wheel to zoom.
      */
     private static final class OsmMapPanel extends JPanel {
+        /** Width and height, in pixels, of one OpenStreetMap tile. */
         private static final int TILE_SIZE = 256;
         /** Altitude (m) at or above which the marker is the lightest blue. */
         private static final double MAX_COLOR_ALTITUDE = 110.0;
+        /** Lowest (most zoomed-out) zoom level the user can select. */
         private static final int MIN_ZOOM = 3;
+        /** Highest (most zoomed-in) zoom level the user can select. */
         private static final int MAX_ZOOM = 19;
+        /** URL template for a tile; arguments are zoom, x and y. */
         private static final String TILE_URL =
                 "https://tile.openstreetmap.org/%d/%d/%d.png";
 
+        /** Latest telemetry for each drone, keyed by ID; guard with its own lock. */
         private final Map<String, TelemetryData> myDrones =
                 new LinkedHashMap<>();
         /** Max tiles kept in memory (256x256 images); least recently drawn are evicted. */
         private static final int MAX_CACHED_TILES = 150;
+        /** Least-recently-drawn cache of loaded tile images, keyed by "zoom/x/y". */
         private final Map<String, BufferedImage> myTileCache =
                 java.util.Collections.synchronizedMap(
                         new LinkedHashMap<String, BufferedImage>(32, 0.75f, true) {
@@ -806,10 +946,13 @@ public class MonitorDashboard extends JFrame {
                                 return size() > MAX_CACHED_TILES;
                             }
                         });
+        /** Keys of tiles currently being downloaded, to avoid duplicate requests. */
         private final Set<String> myTilesLoading =
                 ConcurrentHashMap.newKeySet();
+        /** Keys of tiles that failed to download and are not retried. */
         private final Set<String> myFailedTiles =
                 ConcurrentHashMap.newKeySet();
+        /** Pool of daemon threads that download tiles in the background. */
         private final ExecutorService myTileLoader =
                 Executors.newFixedThreadPool(4, theRunnable -> {
                     Thread myThread = new Thread(theRunnable, "osm-tile-loader");
@@ -817,16 +960,29 @@ public class MonitorDashboard extends JFrame {
                     return myThread;
                 });
 
+        /** Latitude, in degrees, at the center of the view (starts near Tacoma, WA). */
         private double myCenterLatitude = 47.2454;
+        /** Longitude, in degrees, at the center of the view. */
         private double myCenterLongitude = -122.4385;
+        /** Current zoom level, between {@link #MIN_ZOOM} and {@link #MAX_ZOOM}. */
         private int myZoom = 13;
+        /** Screen X coordinate of the previous drag event. */
         private double myDragStartX;
+        /** Screen Y coordinate of the previous drag event. */
         private double myDragStartY;
+        /** Whether the user is currently dragging the map. */
         private boolean myDragging;
+        /** Message shown over the map while no tile has loaded; null once one has. */
         private volatile String myTileStatus =
                 "Loading OpenStreetMap tiles...";
+        /** Whether at least one tile has been loaded successfully. */
         private volatile boolean myHasLoadedTile;
 
+        /**
+         * Creates the map panel, registers the mouse handlers for drag-to-pan
+         * and wheel-to-zoom, and starts a timer that repaints periodically so
+         * tiles loaded in the background appear promptly.
+         */
         OsmMapPanel() {
             setBackground(new Color(235, 239, 242));
             setPreferredSize(new Dimension(500, 400));
@@ -881,6 +1037,11 @@ public class MonitorDashboard extends JFrame {
             myRepaintTimer.start();
         }
 
+        /**
+         * Replaces all drone markers with the supplied telemetry and repaints.
+         *
+         * @param theTelemetry map of drone IDs to telemetry; null clears all markers
+         */
         void setDroneTelemetry(final Map<String, TelemetryData> theTelemetry) {
             synchronized (myDrones) {
                 myDrones.clear();
@@ -891,7 +1052,12 @@ public class MonitorDashboard extends JFrame {
             repaint();
         }
 
-        /** Centers the map on the given drone's latest known position. */
+        /**
+         * Centers the map on the given drone's latest known position. Does
+         * nothing if the drone is unknown.
+         *
+         * @param theDroneId the ID of the drone to center on
+         */
         void centerOnDrone(final String theDroneId) {
             TelemetryData myData;
             synchronized (myDrones) {
@@ -904,7 +1070,13 @@ public class MonitorDashboard extends JFrame {
             }
         }
 
-        /** Maps altitude to blue: dark for low, light for high. */
+        /**
+         * Maps altitude to a shade of blue: dark for low, light for high. The
+         * color is clamped at {@link #MAX_COLOR_ALTITUDE}.
+         *
+         * @param theAltitude the drone's altitude in meters
+         * @return the marker color for that altitude
+         */
         private static Color altitudeColor(final double theAltitude) {
             double myT = Math.max(0.0, Math.min(1.0,
                     theAltitude / MAX_COLOR_ALTITUDE));
@@ -914,6 +1086,12 @@ public class MonitorDashboard extends JFrame {
             return new Color(myR, myG, myB);
         }
 
+        /**
+         * Adds or updates the marker for a single drone and repaints.
+         *
+         * @param theDroneId the drone's ID
+         * @param theData    the drone's latest telemetry
+         */
         void updateDrone(final String theDroneId, final TelemetryData theData) {
             synchronized (myDrones) {
                 myDrones.put(theDroneId, theData);
@@ -921,6 +1099,13 @@ public class MonitorDashboard extends JFrame {
             repaint();
         }
 
+        /**
+         * Paints the visible map tiles (requesting any that are missing), the
+         * drone markers, a tile-status message while nothing has loaded, and
+         * the required OpenStreetMap attribution.
+         *
+         * @param theGraphics the graphics context to paint with
+         */
         @Override
         protected void paintComponent(final Graphics theGraphics) {
             super.paintComponent(theGraphics);
@@ -985,6 +1170,15 @@ public class MonitorDashboard extends JFrame {
             myGraphics.dispose();
         }
 
+        /**
+         * Draws an arrow marker and ID label for each drone that is within (or
+         * just outside) the visible area. The arrow points along the drone's
+         * heading and is colored by altitude.
+         *
+         * @param theGraphics the graphics context to draw with
+         * @param theLeft     world X coordinate of the panel's left edge
+         * @param theTop      world Y coordinate of the panel's top edge
+         */
         private void drawDroneMarkers(final Graphics2D theGraphics,
                                       final double theLeft,
                                       final double theTop) {
@@ -1032,6 +1226,17 @@ public class MonitorDashboard extends JFrame {
             }
         }
 
+        /**
+         * Downloads a tile in the background if it is not already loading or
+         * known to have failed. On success the image is cached; on failure the
+         * tile is marked failed and a status message is set. Either way the
+         * panel is repainted.
+         *
+         * @param theKey  the cache key for the tile ("zoom/x/y")
+         * @param theZoom the tile's zoom level
+         * @param theX    the tile's X index
+         * @param theY    the tile's Y index
+         */
         private void loadTile(final String theKey, final int theZoom,
                               final int theX, final int theY) {
             if (myFailedTiles.contains(theKey)
@@ -1082,6 +1287,13 @@ public class MonitorDashboard extends JFrame {
             });
         }
 
+        /**
+         * Sets the map's center latitude and longitude from a world pixel
+         * coordinate at the current zoom, wrapping longitude and clamping
+         * the vertical position to the map.
+         *
+         * @param theWorld the new center in world pixel coordinates
+         */
         private void updateCenterFromWorld(final Point2DWorld theWorld) {
             double myWorldSize = TILE_SIZE * (double) (1 << myZoom);
             double myX = ((theWorld.x % myWorldSize) + myWorldSize) % myWorldSize;
@@ -1093,6 +1305,15 @@ public class MonitorDashboard extends JFrame {
             myCenterLongitude = myLongitude;
         }
 
+        /**
+         * Converts a latitude/longitude to world pixel coordinates using the
+         * Web Mercator projection used by OpenStreetMap.
+         *
+         * @param theLatitude  the latitude in degrees (clamped to the valid range)
+         * @param theLongitude the longitude in degrees
+         * @param theZoom      the zoom level
+         * @return the position in world pixels at that zoom
+         */
         private static Point2DWorld project(final double theLatitude,
                                             final double theLongitude,
                                             final int theZoom) {
@@ -1107,10 +1328,19 @@ public class MonitorDashboard extends JFrame {
             return new Point2DWorld(myX, myY);
         }
 
+        /** A mutable point in world pixel coordinates at a particular zoom level. */
         private static final class Point2DWorld {
+            /** Horizontal pixel position. */
             private double x;
+            /** Vertical pixel position. */
             private double y;
 
+            /**
+             * Creates a point.
+             *
+             * @param theX the horizontal pixel position
+             * @param theY the vertical pixel position
+             */
             Point2DWorld(final double theX, final double theY) {
                 x = theX;
                 y = theY;
