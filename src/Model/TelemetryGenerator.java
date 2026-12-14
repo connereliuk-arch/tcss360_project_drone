@@ -3,6 +3,16 @@ package Model;
 import java.time.LocalDateTime;
 import java.util.Random;
 
+/**
+ * Makes the next telemetry reading for a drone using its last reading.
+ * Most updates are small, normal changes to speed, altitude, and heading,
+ * plus movement and battery drain. Once in a while it throws in an anomaly
+ * on purpose (altitude jump, sharp turn, speed jump) so the anomaly checks
+ * have something to catch. It also handles GPS spoofing with gpsSpoofer.
+ *
+ * @author Aaron Azurin
+ * @version Autumn 2026
+ */
 public class TelemetryGenerator {
 
     // time + unit conversions for moving the drone

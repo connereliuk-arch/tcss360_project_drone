@@ -13,6 +13,15 @@ import javax.sound.sampled.Clip;
 import javax.sound.sampled.LineUnavailableException;
 import javax.sound.sampled.UnsupportedAudioFileException;
 
+/**
+ * Plays sounds for the dashboard. Right now it beeps when a new anomaly
+ * notification shows up (low battery only beeps once per drone), but
+ * playSound can play any .wav file in the View folder, so more sounds
+ * can be added later. Sounds can also be muted.
+ *
+ * @author Aaron Azurin
+ * @version Autumn 2026
+ */
 public class SoundNotification {
 
     // sound files (sit in the View folder, next to this class)

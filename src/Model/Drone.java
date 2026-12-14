@@ -2,6 +2,15 @@ package Model;
 
 import java.time.LocalDateTime;
 
+/**
+ * One drone in the fleet. Each drone has an ID and keeps its current
+ * telemetry in a single {@link TelemetryData} instead of storing every
+ * value separately. New drones start at UW Tacoma, spaced a little apart
+ * so they don't stack on the map, and bad (impossible) readings get rejected.
+ *
+ * @author Aaron Azurin
+ * @version Autumn 2026
+ */
 public class Drone {
 
     private static final double START_SPEED = 0.0;
