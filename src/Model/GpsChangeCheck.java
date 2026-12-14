@@ -2,18 +2,43 @@ package Model;
 
 import java.time.LocalDateTime;
 
+/**
+ * Detects anomalies caused by unusually large changes in a drone's GPS position.
+ * Calculates the distance between consecutive GPS coordinates using the
+ * Haversine formula and compares it against a configured distance threshold.
+ */
 public class GpsChangeCheck implements AnomalyCheck {
+
     /**
-     * The max distance a drone can travel between intervals in meters
+     * Maximum permitted distance a drone can travel between telemetry
+     * intervals, measured in meters.
      */
     public final double myMaxGpsThreshold;
 
+    /**
+     * Constructs a GPS change check with the specified distance threshold.
+     *
+     * @param theThreshold maximum permitted distance traveled between
+     *                     telemetry intervals, in meters
+     */
     public GpsChangeCheck(final double theThreshold) {
         myMaxGpsThreshold = theThreshold;
     }
 
+    /**
+     * Checks whether the distance between the previous and current GPS
+     * positions exceeds the configured distance threshold.
+     *
+     * @param thePrevious previous telemetry data for the drone
+     * @param theCurrent current telemetry data for the drone
+     * @param theDroneId unique identifier of the drone being monitored
+     * @return an {@code AnomalyRecord} if the GPS position change exceeds
+     *         the threshold; otherwise, {@code null}
+     */
     @Override
-    public AnomalyRecord detect(TelemetryData thePrevious, TelemetryData theCurrent, String theDroneId) {
+    public AnomalyRecord detect(TelemetryData thePrevious,
+                                TelemetryData theCurrent,
+                                String theDroneId) {
         final LocalDateTime timestamp = LocalDateTime.now();
         AnomalyRecord record = null;
 
@@ -32,11 +57,14 @@ public class GpsChangeCheck implements AnomalyCheck {
     }
 
     /**
-     * Calculates the distance between two GPS coordinates using the Haversine formula
+     * Calculates the distance between two GPS coordinates using the
+     * Haversine formula.
      *
-     * @param thePrevious the drone's previous telemetry data
-     * @param theCurrent the drone's current telemetry data
-     * @return the distance between two points
+     * @param thePrevious previous telemetry data containing the starting
+     *                    GPS coordinates
+     * @param theCurrent current telemetry data containing the destination
+     *                   GPS coordinates
+     * @return distance between the two GPS coordinates, measured in meters
      */
     private double calculateDistance(final TelemetryData thePrevious,
                                      final TelemetryData theCurrent) {
