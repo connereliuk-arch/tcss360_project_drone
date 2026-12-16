@@ -53,18 +53,20 @@ public class DroneMonitorController implements PropertyChangeListener {
      */
     public static final double MAX_GPS_THRESHOLD = 50;
 
+    private static final int FLEET_SIZE = 3;
+
     private final DroneMonitorApp myApp;
 
     public DroneMonitorController() {
         // Initialize all the stuff that we will be using
         MonitorDashboard DashBoard = new MonitorDashboard();
         // Initializing drones list as 3 drones
-        List<Drone> drones = new ArrayList<>(List.of(
-                new Drone[]{
-                        new Drone("Drone 1"),
-                        new Drone("Drone 2"),
-                        new Drone("Drone 3")
-                }));
+        List<Drone> drones = new ArrayList<>();
+
+        for(int i = 1; i <= FLEET_SIZE; i++){
+            String name = "Drone " + i;
+            drones.add(new Drone(name));
+        }
         // oldDrones exists to get previous data after drone update for comparison in anomaly detection.
 
         // Initialize random to be used for random change and value generation
